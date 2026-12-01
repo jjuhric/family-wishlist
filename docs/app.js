@@ -487,7 +487,7 @@ function onPaste(e) {
   }
 }
 
-async function shrink(file) {
+async function shrink(file, max = 1200, quality = 0.82) {
   const url = URL.createObjectURL(file);
   try {
     const img = await new Promise((ok, bad) => {
@@ -496,7 +496,7 @@ async function shrink(file) {
       i.onerror = bad;
       i.src = url;
     });
-    const scale = Math.min(1, 1200 / Math.max(img.naturalWidth, img.naturalHeight));
+    const scale = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
     const canvas = document.createElement("canvas");
     canvas.width = Math.round(img.naturalWidth * scale);
     canvas.height = Math.round(img.naturalHeight * scale);
@@ -504,7 +504,7 @@ async function shrink(file) {
     ctx.fillStyle = "#fff";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-    return await new Promise((ok) => canvas.toBlob(ok, "image/jpeg", 0.82));
+    return await new Promise((ok) => canvas.toBlob(ok, "image/jpeg", quality));
   } finally {
     URL.revokeObjectURL(url);
   }
@@ -852,6 +852,7 @@ const saveChat = () => sessionStorage.setItem("wl_chat", JSON.stringify(state.ch
 let chatBusy = false;
 
 function buildChat() {
+  pending = [];
   $("#nudge")?.remove();
   $("#askFab")?.remove();
   $("#chat")?.remove();
@@ -865,7 +866,12 @@ function buildChat() {
          <button class="icon" id="closeChat" aria-label="Close">✕</button>
        </header>
        <div class="chat-log" id="chatLog" aria-live="polite"></div>
+       <div class="chips" id="chips" hidden></div>
        <form class="chat-form" id="chatForm">
+         <label class="attach" title="Attach a picture, PDF, Word or text file" aria-label="Attach a file">📎
+           <input type="file" id="chatFile" multiple hidden
+             accept="image/*,application/pdf,.pdf,text/plain,.txt,.csv,.md,.rtf,.docx,.odt,.doc,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+         </label>
          <textarea id="chatInput" rows="1" maxlength="1000" placeholder="Type here…" aria-label="Message"></textarea>
          <button class="btn primary" type="submit">Send</button>
        </form>
@@ -907,6 +913,178 @@ function buildChat() {
     e.preventDefault();
     sendChat();
   };
+  $("#chatFile").onchange = (e) => {
+    addAttachments([...e.target.files]);
+    e.target.value = "";
+  };
+  chat.addEventListener("paste", (e) => {
+    const files = [...(e.clipboardData?.items || [])].filter((i) => i.kind === "file").map((i) => i.getAsFile()).filter(Boolean);
+    if (files.length) {
+      e.preventDefault();
+      addAttachments(files);
+    }
+  });
+  chat.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    chat.classList.add("over");
+  });
+  chat.addEventListener("dragleave", (e) => e.target === chat && chat.classList.remove("over"));
+  chat.addEventListener("drop", (e) => {
+    e.preventDefault();
+    chat.classList.remove("over");
+    addAttachments([...e.dataTransfer.files]);
+  });
+  drawChips();
+}
+
+// ---------- chat attachments ----------
+
+const MAX_ATTACH = 4;
+let pending = []; // files waiting to be sent: { file, kind: "image" | "pdf" | "text", name, preview }
+
+function fileKind(f) {
+  const name = (f.name || "").toLowerCase();
+  if (f.type.startsWith("image/")) return "image";
+  if (f.type === "application/pdf" || name.endsWith(".pdf")) return "pdf";
+  if (/\.(docx|odt)$/.test(name) || f.type.includes("wordprocessingml") || f.type.includes("opendocument.text")) return "doc";
+  if (name.endsWith(".doc") || f.type === "application/msword") return "olddoc";
+  if (f.type.startsWith("text/") || /\.(txt|csv|md|rtf)$/.test(name) || f.type === "application/rtf") return "text";
+  return null;
+}
+
+// Read one file out of a .docx/.odt (they are zip files) using the browser's built-in unzip.
+async function zipEntry(file, wanted) {
+  const buf = new Uint8Array(await file.arrayBuffer());
+  const dv = new DataView(buf.buffer);
+  let end = -1;
+  for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65558); i--) {
+    if (dv.getUint32(i, true) === 0x06054b50) {
+      end = i;
+      break;
+    }
+  }
+  if (end < 0) return null;
+  const count = dv.getUint16(end + 10, true);
+  let at = dv.getUint32(end + 16, true);
+  for (let n = 0; n < count; n++) {
+    if (dv.getUint32(at, true) !== 0x02014b50) return null;
+    const method = dv.getUint16(at + 10, true);
+    const size = dv.getUint32(at + 20, true);
+    const nameLen = dv.getUint16(at + 28, true);
+    const extraLen = dv.getUint16(at + 30, true);
+    const commentLen = dv.getUint16(at + 32, true);
+    const local = dv.getUint32(at + 42, true);
+    const name = new TextDecoder().decode(buf.subarray(at + 46, at + 46 + nameLen));
+    if (name === wanted) {
+      const start = local + 30 + dv.getUint16(local + 26, true) + dv.getUint16(local + 28, true);
+      const data = buf.subarray(start, start + size);
+      if (method === 0) return new TextDecoder().decode(data);
+      if (method === 8) return await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).text();
+      return null;
+    }
+    at += 46 + nameLen + extraLen + commentLen;
+  }
+  return null;
+}
+
+// Plain text from a Word (.docx) or OpenDocument (.odt) file.
+async function documentText(file) {
+  const odt = file.name.toLowerCase().endsWith(".odt");
+  const xml = await zipEntry(file, odt ? "content.xml" : "word/document.xml");
+  if (!xml) return "";
+  return xml
+    .replace(/<w:tab\/>|<text:tab\/>/g, "\t")
+    .replace(/<w:br[^>]*\/>|<text:line-break\/>/g, "\n")
+    .replace(/<\/w:tc>/g, " | ")
+    .replace(/<\/w:p>|<\/text:p>|<\/text:h>/g, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+    .replace(/&amp;/g, "&")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+function addAttachments(files) {
+  for (const file of files) {
+    const kind = fileKind(file);
+    if (kind === "olddoc") {
+      toast(`"${file.name}" is an old Word file. In Word, use Save As and pick .docx or PDF, then attach that.`, true);
+      continue;
+    }
+    if (!kind) {
+      toast(`I can't read "${file.name}". Try a picture, PDF, Word (.docx) or text file.`, true);
+      continue;
+    }
+    if (pending.length >= MAX_ATTACH) {
+      toast(`You can send up to ${MAX_ATTACH} files at a time.`, true);
+      break;
+    }
+    if ((kind === "pdf" || kind === "doc") && file.size > 10 * 1024 * 1024) {
+      toast("That file is too big (10 MB max).", true);
+      continue;
+    }
+    if (kind === "text" && file.size > 200 * 1024) {
+      toast("That text file is too big.", true);
+      continue;
+    }
+    pending.push({ file, kind, name: file.name || (kind === "image" ? "picture" : "file"), preview: kind === "image" ? URL.createObjectURL(file) : null });
+  }
+  drawChips();
+  $("#chatInput")?.focus();
+}
+
+function drawChips() {
+  const box = $("#chips");
+  if (!box) return;
+  box.hidden = pending.length === 0;
+  box.innerHTML = pending
+    .map(
+      (a, n) => `<span class="chip-file">${a.preview ? `<img src="${esc(a.preview)}" alt="">` : `<span class="ficon">${fileIcon(a.kind)}</span>`}
+        <span class="fname">${esc(a.name)}</span><button type="button" data-x="${n}" aria-label="Remove ${esc(a.name)}">✕</button></span>`,
+    )
+    .join("");
+  $$("[data-x]", box).forEach(
+    (b) =>
+      (b.onclick = () => {
+        const [gone] = pending.splice(Number(b.dataset.x), 1);
+        if (gone?.preview) URL.revokeObjectURL(gone.preview);
+        drawChips();
+      }),
+  );
+}
+
+const fileIcon = (kind) => ({ pdf: "📄", doc: "📘" })[kind] || "📝";
+
+// Upload pictures/PDFs; read text and Word files here. Returns what the chat API needs plus what the log shows.
+async function prepareFiles(list) {
+  const files = [];
+  const shown = [];
+  for (const a of list) {
+    if (a.kind === "text" || a.kind === "doc") {
+      const text = a.kind === "doc" ? await documentText(a.file).catch(() => "") : await a.file.text();
+      if (!text.trim()) throw new Error(`I couldn't read any words in "${a.name}". Try saving it as a PDF.`);
+      files.push({ kind: "text", name: a.name, text: text.slice(0, 50000) });
+      shown.push({ kind: a.kind, name: a.name });
+      continue;
+    }
+    const blob = a.kind === "image" ? await shrink(a.file, 1600, 0.85) : a.file;
+    if (!blob) throw new Error(`"${a.name}" couldn't be opened.`);
+    const up = await api("/api/files", { method: "POST", raw: blob, type: a.kind === "image" ? "image/jpeg" : "application/pdf" });
+    files.push({ kind: a.kind, id: up.id, name: a.name });
+    shown.push({ kind: a.kind, name: a.name, url: up.url });
+  }
+  return { files, shown };
+}
+
+function attachmentsHtml(list) {
+  return `<div class="msg-files">${list
+    .map((f) =>
+      f.kind === "image" && f.url
+        ? `<a href="${esc(imgSrc(f.url))}" target="_blank" rel="noopener"><img src="${esc(imgSrc(f.url))}" alt="${esc(f.name)}"></a>`
+        : `<span class="file-tag">${fileIcon(f.kind)} ${esc(f.name)}</span>`,
+    )
+    .join("")}</div>`;
 }
 
 // Once a week, a friendly question next to the Ask button to spark ideas.
@@ -975,6 +1153,7 @@ function drawChat() {
       .map(
         (m, i) => `
       <div class="msg ${m.role}${m.error ? " error" : ""}">
+        ${m.files?.length ? attachmentsHtml(m.files) : ""}
         ${m.text ? `<div class="bubble">${m.role === "user" ? esc(m.text).replace(/\n/g, "<br>") : md(m.text)}</div>` : ""}
         ${m.products?.length ? `<div class="products">${m.products.map((p, n) => productHtml(p, i, n)).join("")}</div>` : ""}
       </div>`,
@@ -1010,16 +1189,27 @@ async function addProduct(m, n, button) {
 async function sendChat() {
   const input = $("#chatInput");
   const text = input.value.trim();
-  if (!text || chatBusy) return;
+  if ((!text && !pending.length) || chatBusy) return;
+  const sending = pending;
+  pending = [];
+  drawChips();
   input.value = "";
   input.style.height = "auto";
-  state.chat.log.push({ role: "user", text });
+  const entry = { role: "user", text, files: sending.map((a) => ({ kind: a.kind, name: a.name })) };
+  state.chat.log.push(entry);
   chatBusy = true;
   saveChat();
   drawChat();
   try {
+    let files;
+    if (sending.length) {
+      const prepared = await prepareFiles(sending);
+      files = prepared.files;
+      entry.files = prepared.shown;
+      sending.forEach((a) => a.preview && URL.revokeObjectURL(a.preview));
+    }
     const nudge = state.chat.id ? undefined : state.chat.nudge ?? undefined;
-    const r = await api("/api/chat", { method: "POST", body: { message: text, conversation_id: state.chat.id, nudge } });
+    const r = await api("/api/chat", { method: "POST", body: { message: text, conversation_id: state.chat.id, nudge, files } });
     state.chat.id = r.conversation_id;
     if (r.conversation_id) state.chat.nudge = null;
     state.chat.log.push({ role: "assistant", text: r.reply, products: r.products });

@@ -6,6 +6,7 @@ import { chat } from "./chat.js";
 import { preview } from "./preview.js";
 
 const MAX_IMAGE = 2 * 1024 * 1024;
+const MAX_PDF = 10 * 1024 * 1024;
 const MAX_FAILS = 5;
 const LOCK_MINUTES = 15;
 
@@ -38,6 +39,7 @@ function imageType(bytes) {
   if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return "image/png";
   if (b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46) return "image/gif";
   if (String.fromCharCode(...b.slice(0, 4)) === "RIFF" && String.fromCharCode(...b.slice(8, 12)) === "WEBP") return "image/webp";
+  if (String.fromCharCode(...b.slice(0, 5)) === "%PDF-") return "application/pdf";
   return null;
 }
 
@@ -89,7 +91,12 @@ async function route(request, env) {
     const { value, metadata } = await env.IMAGES.getWithMetadata(img[1], { type: "arrayBuffer" });
     if (!value) return new Response("Not found", { status: 404 });
     return new Response(value, {
-      headers: { "Content-Type": metadata?.mime || "image/jpeg", "Cache-Control": "public, max-age=31536000, immutable" },
+      headers: {
+        "Content-Type": metadata?.mime || "image/jpeg",
+        "Cache-Control": "public, max-age=31536000, immutable",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+      },
     });
   }
 
@@ -125,17 +132,23 @@ async function route(request, env) {
       return json({ ok: true });
     }
   }
-  if (path === "/api/images" && method === "POST") {
+  if ((path === "/api/images" || path === "/api/files") && method === "POST") {
+    // /api/images: pictures for list items. /api/files: chat attachments (pictures or PDFs).
+    const forChat = path === "/api/files";
     const bytes = await request.arrayBuffer();
-    if (bytes.byteLength > MAX_IMAGE) throw new UserError("That picture is too big.", 413);
     const mime = imageType(bytes);
-    if (!mime) throw new UserError("That file isn't a picture.", 415);
+    if (!mime || (mime === "application/pdf" && !forChat)) {
+      throw new UserError(forChat ? "I can read pictures, PDFs, Word and text files." : "That file isn't a picture.", 415);
+    }
+    if (bytes.byteLength > (mime === "application/pdf" ? MAX_PDF : MAX_IMAGE)) {
+      throw new UserError(mime === "application/pdf" ? "That PDF is too big (10 MB max)." : "That picture is too big.", 413);
+    }
     const id = randomId();
     await env.IMAGES.put(id, bytes, { metadata: { mime, owner: user } });
-    return json({ id, url: `/api/images/${id}` }, 201);
+    return json({ id, url: `/api/images/${id}`, mime }, 201);
   }
   if (path === "/api/preview" && method === "GET") return json(await preview(url.searchParams.get("url")));
-  if (path === "/api/chat" && method === "POST") return json(await chat(env, user, await readJson(request)));
+  if (path === "/api/chat" && method === "POST") return json(await chat(env, user, await readJson(request), url.origin));
   if (path === "/api/admin/reset-pin" && method === "POST") {
     if (user !== ADMIN) throw new UserError("Only Jeff can do that.", 403);
     const name = String((await readJson(request)).name || "");

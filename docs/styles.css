@@ -278,3 +278,23 @@ input:focus, select:focus, textarea:focus { border-color: var(--pine); outline: 
 .nudge-x { position: absolute; top: 6px; right: 8px; background: none; border: none; color: var(--muted); cursor: pointer; font-size: 0.9rem; padding: 4px; }
 @keyframes pop { from { opacity: 0; transform: translateY(8px) scale(0.97); } }
 @media (max-width: 560px) { .nudge { right: 14px; bottom: 76px; } }
+
+/* chat attachments */
+.attach {
+  flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center;
+  border: 1.5px solid var(--line); background: #fff; cursor: pointer; font-size: 1.15rem;
+}
+.attach:hover { border-color: var(--pine); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 10px 0; background: var(--card); border-top: 1px solid var(--line); }
+.chip-file {
+  display: flex; align-items: center; gap: 6px; background: var(--paper); border: 1px solid var(--line);
+  border-radius: 10px; padding: 4px 6px; max-width: 100%; font-size: 0.85rem;
+}
+.chip-file img { width: 32px; height: 32px; object-fit: cover; border-radius: 6px; }
+.chip-file .fname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 140px; }
+.chip-file button { border: none; background: none; cursor: pointer; color: var(--muted); padding: 2px 4px; }
+.chips + .chat-form { border-top: none; }
+.msg-files { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; max-width: 88%; }
+.msg-files img { width: 120px; height: 120px; object-fit: cover; border-radius: 12px; border: 1px solid var(--line); display: block; }
+.file-tag { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; font-size: 0.88rem; }
+.chat.over { outline: 3px dashed var(--pine); outline-offset: -6px; }
