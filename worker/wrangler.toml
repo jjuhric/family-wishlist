@@ -1,0 +1,25 @@
+name = "family-wishlist-api"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+# Sites allowed to call this API (GitHub Pages + local testing).
+ALLOWED_ORIGINS = "https://jjuhric.github.io,http://localhost:8080,http://127.0.0.1:8080"
+CLAUDE_MODEL = "claude-opus-5-5"
+CLAUDE_EFFORT = "low"
+# Chat messages each person can send per day (keeps the API bill small).
+DAILY_CHAT_LIMIT = "40"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "family-wishlist"
+database_id = "46cfead1-c6fa-4c72-825a-7a7267305716"
+
+[[kv_namespaces]]
+binding = "IMAGES"
+id = "5a77a289aa13461e8ed6d6f7ced9822b"
+
+# Secrets (set with `npx wrangler secret put NAME`, never in this file):
+#   ANTHROPIC_API_KEY
+#   SESSION_SECRET

@@ -1,0 +1,22 @@
+{
+  "name": "family-wishlist-api",
+  "version": "1.0.0",
+  "description": "",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:local": "wrangler d1 execute family-wishlist --local --file=schema.sql",
+    "db:remote": "wrangler d1 execute family-wishlist --remote --file=schema.sql"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.16.0"
+  },
+  "devDependencies": {
+    "wrangler": "^4.170.0"
+  },
+  "private": true
+}
