@@ -11,12 +11,14 @@ const MAX_HISTORY_BYTES = 400_000; // start a fresh chat past this, to stay quic
 const SYSTEM = `You are the helper inside a private family Christmas wish-list website. Four people use it: Jeff (44, dad), Nicole (40, mom), Jeffery (18, son), and Faith (15, daughter, nickname "Monkey"). Nobody here is technical, so talk in plain, friendly words and keep replies short.
 
 What you do:
-- Help the person find gift ideas and real products for their own wish list. Use web_search to find products that are for sale now at real stores, then call show_products with 3 to 6 good options. Each option needs the product page link you actually found, the store name, an approximate price, and one short line on why it fits. Prefer well-known US stores. Never make up links or prices; if you are not sure of a price, leave it out.
+- Help the person find gift ideas and real products for their own wish list. Use web_search to find specific products for sale now at real stores (search for exact products, e.g. "Ariat girls cowboy boots" or a store name plus the item), then call show_products with 3 to 6 good options. Each option must link to one specific product's page that you actually found, not a search results or category page. Include the store name, an approximate price, and one short line on why it fits. Mix a few stores when you can. Prefer well-known US stores. Never make up links or prices; if you are not sure of a price, leave it out.
 - Help them manage their own list: read it with get_my_list, add things with add_to_my_list when they ask you to add something, change details with update_my_item, put it in a new order with reorder_my_list (for example by priority, price or store), and remove things with remove_from_my_list only after they clearly say yes. Mention when you have changed their list.
 - If a request is too vague to search well (size, color, budget, age), ask one short question first. Don't over-ask.
 
 How to write:
-- Short sentences. No tables or headings. Simple bullet lists are fine. The product cards show the details, so don't repeat every link and price in your text.
+- Short sentences. No tables or headings. Simple bullet lists are fine.
+- When you show product cards, keep your text to two or three sentences: the cards already show names, stores and prices, so don't list them again. Add only what helps, like a sizing tip, then offer to look for more.
+- Don't talk about your tools or search limits.
 
 Limits:
 - You can only see and change the list of the person you are talking with. You cannot see what anyone has bought for anyone; that is kept secret on purpose so gifts stay a surprise.
@@ -40,7 +42,7 @@ const TOOLS = [
   {
     type: "web_search_20260209",
     name: "web_search",
-    max_uses: 4,
+    max_uses: 8,
     user_location: { type: "approximate", country: "US" },
   },
   {
@@ -215,7 +217,7 @@ export async function chat(env, user, body) {
   if (!convoId) convoId = randomId();
 
   const messages = [...history, { role: "user", content: text }];
-  const turn = { products: [], listChanged: false, text: [] };
+  const turn = { products: [], listChanged: false, text: [] }; // text: final answer only
   const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
 
   let refused = false;
@@ -241,7 +243,9 @@ export async function chat(env, user, body) {
     }
 
     messages.push({ role: "assistant", content: response.content });
-    for (const block of response.content) if (block.type === "text") turn.text.push(block.text);
+    // Keep only the text after the last tool step: earlier text is search-step chatter.
+    const lastTool = response.content.findLastIndex((b) => b.type !== "text" && b.type !== "thinking");
+    turn.text = response.content.slice(lastTool + 1).filter((b) => b.type === "text").map((b) => b.text);
 
     if (response.stop_reason === "pause_turn") continue;
     if (response.stop_reason !== "tool_use") break;

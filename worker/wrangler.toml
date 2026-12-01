@@ -7,7 +7,7 @@ compatibility_flags = ["nodejs_compat"]
 # Sites allowed to call this API (GitHub Pages + local testing).
 ALLOWED_ORIGINS = "https://jjuhric.github.io,http://localhost:8080,http://127.0.0.1:8080"
 CLAUDE_MODEL = "claude-opus-5-5"
-CLAUDE_EFFORT = "low"
+CLAUDE_EFFORT = "medium"
 # Chat messages each person can send per day (keeps the API bill small).
 DAILY_CHAT_LIMIT = "40"
 
