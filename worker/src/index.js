@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { hashPin, makeToken, randomId, readToken } from "./auth.js";
-import { ADMIN, FAMILY } from "./family.js";
+import { ADMIN, FAMILY, NUDGES, NUDGE_DAYS } from "./family.js";
 import { addItem, claim, listAll, removeItem, reorder, updateItem, UserError } from "./items.js";
 import { chat } from "./chat.js";
 import { preview } from "./preview.js";
@@ -98,6 +98,14 @@ async function route(request, env) {
   if (!user) return json({ error: "Please log in again.", login: true }, 401);
 
   if (path === "/api/me" && method === "GET") return json({ name: user, admin: user === ADMIN });
+  if (path === "/api/nudge" && method === "GET") {
+    // At most one nudge question per person per week; asking marks it as shown.
+    const row = await env.DB.prepare("SELECT last_nudge, nudge_n FROM users WHERE name = ?").bind(user).first();
+    if (Date.now() - row.last_nudge < NUDGE_DAYS * 864e5) return json({ nudge: null });
+    const n = row.nudge_n % NUDGES.length;
+    await env.DB.prepare("UPDATE users SET last_nudge = ?, nudge_n = ? WHERE name = ?").bind(Date.now(), row.nudge_n + 1, user).run();
+    return json({ nudge: { id: n, question: NUDGES[n] } });
+  }
   if (path === "/api/items" && method === "GET") return json(await listAll(env, user));
   if (path === "/api/items" && method === "POST") return json(await addItem(env, user, await readJson(request)), 201);
   if (path === "/api/items/reorder" && method === "POST") {

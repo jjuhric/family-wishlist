@@ -267,3 +267,14 @@ input:focus, select:focus, textarea:focus { border-color: var(--pine); outline: 
   .chat { right: 0; bottom: 0; width: 100vw; height: 100dvh; border-radius: 0; }
   .ask-fab { right: 14px; bottom: 14px; }
 }
+
+/* weekly nudge bubble */
+.nudge {
+  position: fixed; right: 20px; bottom: 84px; z-index: 31; width: min(300px, calc(100vw - 40px));
+  background: var(--card); border: 1px solid var(--line); border-radius: 16px 16px 4px 16px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18); padding: 14px 16px; animation: pop 0.25s ease-out;
+}
+.nudge p { margin: 0 18px 10px 0; font-weight: 600; line-height: 1.4; }
+.nudge-x { position: absolute; top: 6px; right: 8px; background: none; border: none; color: var(--muted); cursor: pointer; font-size: 0.9rem; padding: 4px; }
+@keyframes pop { from { opacity: 0; transform: translateY(8px) scale(0.97); } }
+@media (max-width: 560px) { .nudge { right: 14px; bottom: 76px; } }

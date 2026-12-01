@@ -4,7 +4,9 @@ CREATE TABLE IF NOT EXISTS users (
   pin_salt TEXT,
   fails INTEGER NOT NULL DEFAULT 0,
   locked_until INTEGER NOT NULL DEFAULT 0,
-  token_version INTEGER NOT NULL DEFAULT 1
+  token_version INTEGER NOT NULL DEFAULT 1,
+  last_nudge INTEGER NOT NULL DEFAULT 0,
+  nudge_n INTEGER NOT NULL DEFAULT 0
 );
 INSERT OR IGNORE INTO users (name) VALUES ('Jeff'), ('Nicole'), ('Jeffery'), ('Faith');
 

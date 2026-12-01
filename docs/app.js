@@ -204,6 +204,7 @@ function logout() {
   state.chat = loadChat();
   $("#askFab")?.remove();
   $("#chat")?.remove();
+  $("#nudge")?.remove();
   showLogin();
 }
 
@@ -837,7 +838,7 @@ function resetPinDialog() {
 // ---------- Ask chat ----------
 
 function freshChat() {
-  return { owner: state.me, id: null, log: [{ role: "assistant", text: GREETING }] };
+  return { owner: state.me, id: null, nudge: null, log: [{ role: "assistant", text: GREETING }] };
 }
 function loadChat() {
   try {
@@ -851,6 +852,7 @@ const saveChat = () => sessionStorage.setItem("wl_chat", JSON.stringify(state.ch
 let chatBusy = false;
 
 function buildChat() {
+  $("#nudge")?.remove();
   $("#askFab")?.remove();
   $("#chat")?.remove();
   document.body.insertAdjacentHTML(
@@ -871,12 +873,15 @@ function buildChat() {
   );
   const chat = $("#chat");
   const input = $("#chatInput");
-  $("#askFab").onclick = () => {
+  const openChat = () => {
     chat.hidden = false;
     $("#askFab").hidden = true;
+    $("#nudge")?.remove();
     drawChat();
     input.focus();
   };
+  $("#askFab").onclick = openChat;
+  showNudge(openChat);
   $("#closeChat").onclick = () => {
     chat.hidden = true;
     $("#askFab").hidden = false;
@@ -901,6 +906,34 @@ function buildChat() {
   $("#chatForm").onsubmit = (e) => {
     e.preventDefault();
     sendChat();
+  };
+}
+
+// Once a week, a friendly question next to the Ask button to spark ideas.
+async function showNudge(openChat) {
+  let nudge;
+  try {
+    ({ nudge } = await api("/api/nudge"));
+  } catch {
+    return;
+  }
+  if (!nudge || !$("#askFab") || !$("#chat").hidden) return;
+  document.body.insertAdjacentHTML(
+    "beforeend",
+    `<div class="nudge" id="nudge" role="dialog" aria-label="A question for you">
+       <button class="nudge-x" aria-label="No thanks">✕</button>
+       <p>${esc(nudge.question)}</p>
+       <button class="btn small primary nudge-go">Tell me, and I'll find ideas</button>
+     </div>`,
+  );
+  $("#nudge .nudge-x").onclick = () => $("#nudge").remove();
+  $("#nudge .nudge-go").onclick = () => {
+    if (chatBusy) return;
+    state.chat = freshChat();
+    state.chat.nudge = nudge.id;
+    state.chat.log = [{ role: "assistant", text: `${nudge.question} Tell me and I'll find a few gift ideas that fit you.` }];
+    saveChat();
+    openChat();
   };
 }
 
@@ -985,8 +1018,10 @@ async function sendChat() {
   saveChat();
   drawChat();
   try {
-    const r = await api("/api/chat", { method: "POST", body: { message: text, conversation_id: state.chat.id } });
+    const nudge = state.chat.id ? undefined : state.chat.nudge ?? undefined;
+    const r = await api("/api/chat", { method: "POST", body: { message: text, conversation_id: state.chat.id, nudge } });
     state.chat.id = r.conversation_id;
+    if (r.conversation_id) state.chat.nudge = null;
     state.chat.log.push({ role: "assistant", text: r.reply, products: r.products });
     if (r.list_changed) refresh();
   } catch (e) {
