@@ -3,6 +3,7 @@
 // login and no AI, and prints what came back so two runs can be compared.
 // Run: npm test   (exits 1 if an answer is not what the app gives today)
 import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
 const PORT = 8799;
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -14,8 +15,11 @@ const checks = [
   { name: "missing image", method: "GET", path: "/api/images/abcdefgh12", status: 404, text: "Not found" },
 ];
 
-const dev = spawn(`npx wrangler dev --local --port ${PORT} --ip 127.0.0.1`, {
-  shell: true, stdio: ["ignore", "pipe", "pipe"], windowsHide: true,
+// Run wrangler's own CLI with this node (no shell, no npx), so stopping it
+// reaches wrangler and the workerd processes it starts.
+const cli = fileURLToPath(new URL("../node_modules/wrangler/wrangler-dist/cli.js", import.meta.url));
+const dev = spawn(process.execPath, [cli, "dev", "--local", "--port", String(PORT), "--ip", "127.0.0.1"], {
+  stdio: ["ignore", "pipe", "pipe"], windowsHide: true,
 });
 let log = "";
 dev.stdout.on("data", (d) => (log += d));
