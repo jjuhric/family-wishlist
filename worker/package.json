@@ -6,7 +6,8 @@
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "db:local": "wrangler d1 execute family-wishlist --local --file=schema.sql",
-    "db:remote": "wrangler d1 execute family-wishlist --remote --file=schema.sql"
+    "db:remote": "wrangler d1 execute family-wishlist --remote --file=schema.sql",
+    "test": "node tests/smoke.mjs"
   },
   "keywords": [],
   "author": "",
@@ -18,5 +19,8 @@
   "devDependencies": {
     "wrangler": "^4.170.0"
   },
-  "private": true
+  "private": true,
+  "overrides": {
+    "ws": "^8.23.0"
+  }
 }
