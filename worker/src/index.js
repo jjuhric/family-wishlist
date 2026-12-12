@@ -1,5 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { hashPin, makeToken, randomId, readToken } from "./auth.js";
+import { guestName, guestVersion, hashPin, makeToken, randomId, readToken } from "./auth.js";
 import { ADMIN, FAMILY, NUDGES, NUDGE_DAYS } from "./family.js";
 import { addItem, claim, listAll, removeItem, reorder, updateItem, UserError } from "./items.js";
 import { chat } from "./chat.js";
@@ -73,6 +73,26 @@ async function login(env, body) {
   return { token: await makeToken(env, name, user.token_version), name };
 }
 
+// Guests type a name (no PIN). They can only look at the lists and mark gifts.
+async function guestLogin(env, body) {
+  const name = guestName(body?.name, Object.keys(FAMILY));
+  if (!name) {
+    const typed = String(body?.name ?? "").trim();
+    if (Object.keys(FAMILY).some((f) => f.toLowerCase() === typed.toLowerCase())) {
+      throw new UserError(`${typed} has their own button. Go back and tap it.`);
+    }
+    throw new UserError("Type your name (2 to 30 letters).");
+  }
+  return { token: await makeToken(env, name, guestVersion(env), true), name: `${name} (guest)`, guest: true };
+}
+
+// What a guest may do: see who they are, see the lists, mark or unmark a gift.
+function guestAllowed(path, method) {
+  if (path === "/api/me" && method === "GET") return true;
+  if (path === "/api/items" && method === "GET") return true;
+  return /^\/api\/items\/[A-Za-z0-9_-]+\/claim$/.test(path) && (method === "POST" || method === "DELETE");
+}
+
 async function route(request, env) {
   const url = new URL(request.url);
   const path = url.pathname;
@@ -86,6 +106,7 @@ async function route(request, env) {
     return json(results.map((r) => ({ name: r.name, has_pin: !!r.has_pin })));
   }
   if (path === "/api/login" && method === "POST") return json(await login(env, await readJson(request)));
+  if (path === "/api/guest" && method === "POST") return json(await guestLogin(env, await readJson(request)));
   const img = path.match(/^\/api\/images\/([A-Za-z0-9_-]{8,40})$/);
   if (img && method === "GET") {
     const { value, metadata } = await env.IMAGES.getWithMetadata(img[1], { type: "arrayBuffer" });
@@ -101,10 +122,12 @@ async function route(request, env) {
   }
 
   // Everything else needs a login
-  const user = await readToken(env, request);
-  if (!user) return json({ error: "Please log in again.", login: true }, 401);
+  const session = await readToken(env, request);
+  if (!session) return json({ error: "Please log in again.", login: true }, 401);
+  const user = session.name;
+  if (session.guest && !guestAllowed(path, method)) throw new UserError("Guests can look at the lists and mark gifts, but can't do that.", 403);
 
-  if (path === "/api/me" && method === "GET") return json({ name: user, admin: user === ADMIN });
+  if (path === "/api/me" && method === "GET") return json({ name: user, admin: !session.guest && user === ADMIN, guest: session.guest });
   if (path === "/api/nudge" && method === "GET") {
     // At most one nudge question per person per week; asking marks it as shown.
     const row = await env.DB.prepare("SELECT last_nudge, nudge_n FROM users WHERE name = ?").bind(user).first();

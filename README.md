@@ -10,6 +10,7 @@ A Christmas wish-list site for four people, here for the 2026 holiday season onl
 ## How it works
 
 - Each person taps their name and enters a 4-number PIN. Whoever logs in first under a name makes that PIN up. Jeff can reset any PIN from the menu.
+- **Guest** (the button under the four names): anyone else types their name, no PIN. Guests only see the four lists and tap **I'll get this**; they have no list of their own and no Ask. Their gifts show as "Name (guest)" to everyone except the person getting the gift. To sign every guest out, raise `GUEST_VERSION` in `worker/wrangler.toml` and deploy.
 - Add items by pasting a link, pasting or picking a picture (the store is required), or typing it in.
 - On someone else's list, tap **I'll get this**. The owner never sees it, but everyone else does, so nobody buys the same gift twice.
 - **Ask** is a chat with Claude (Opus 5.5, web search). It finds products, shows cards with **Add to List**, and can sort or tidy your own list. Each person gets 40 messages a day (`DAILY_CHAT_LIMIT` in `worker/wrangler.toml`).

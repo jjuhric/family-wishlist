@@ -14,6 +14,7 @@ const state = {
   token: localStorage.getItem("wl_token"),
   me: null,
   admin: false,
+  guest: false,
   items: [],
   view: null,
   sort: "mine",
@@ -99,7 +100,12 @@ async function showLogin() {
           ${p.nick ? `<span class="nick">"${esc(p.nick)}"</span>` : ""}
         </button>`,
       ).join("")}</div>
+      <button class="guest-btn" id="guestBtn">
+        <span class="avatar">🎁</span>
+        <span><b>Guest</b><small>Not one of us four? Pick a gift for someone.</small></span>
+      </button>
     </main>`;
+  $("#guestBtn").addEventListener("click", showGuest, { signal });
   let family = [];
   try {
     family = await api("/api/family");
@@ -194,9 +200,46 @@ function showPin(name, hasPin) {
   draw();
 }
 
+// Guests type their name, then can look at the lists and mark gifts. No PIN, no list of their own.
+function showGuest() {
+  const signal = newScreen();
+  app.innerHTML = `
+    <main class="login pin-screen" style="--c:#7a5c2e">
+      <button class="back" id="back">← Back</button>
+      <div class="avatar big">🎁</div>
+      <p class="pin-prompt">Welcome! What's your name?</p>
+      <form class="guest-form" id="guestForm">
+        <input id="guestName" maxlength="30" autocomplete="name" placeholder="Your name" required>
+        <button class="btn primary" type="submit">Continue</button>
+      </form>
+      <p class="pin-error" id="err" role="alert"></p>
+      <p class="hint">You can see everyone's lists and mark what you'll buy. The person getting the gift won't see it, but everyone else will.</p>
+    </main>`;
+  $("#back").addEventListener("click", showLogin, { signal });
+  $("#guestName").focus();
+  let busy = false;
+  $("#guestForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (busy) return;
+    busy = true;
+    $("#err").textContent = "";
+    try {
+      const r = await api("/api/guest", { method: "POST", body: { name: $("#guestName").value } });
+      state.token = r.token;
+      localStorage.setItem("wl_token", r.token);
+      start();
+    } catch (err) {
+      busy = false;
+      $("#err").textContent = err.message;
+    }
+  }, { signal });
+}
+
 function logout() {
   state.token = null;
   state.me = null;
+  state.guest = false;
+  state.admin = false;
   state.items = [];
   state.view = null;
   localStorage.removeItem("wl_token");
@@ -216,6 +259,7 @@ async function start() {
     const me = await api("/api/me");
     state.me = me.name;
     state.admin = me.admin;
+    state.guest = !!me.guest;
   } catch (e) {
     if (!state.token) return; // logout() already showed the login screen
     app.innerHTML = `<main class="login"><p class="pin-prompt">${esc(e.message)}</p><button class="btn primary" id="retry">Try again</button></main>`;
@@ -223,7 +267,7 @@ async function start() {
     return;
   }
   if (state.chat.owner !== state.me) state.chat = freshChat();
-  state.view = state.view || state.me;
+  state.view = state.view || (state.guest ? PEOPLE[0].name : state.me);
   renderShell();
   await refresh();
 }
@@ -239,7 +283,7 @@ async function refresh() {
 
 function renderShell() {
   const signal = newScreen();
-  const me = person(state.me);
+  const me = state.guest ? { color: "#7a5c2e" } : person(state.me);
   app.innerHTML = `
     <div class="shell">
       <header class="top">
@@ -266,18 +310,19 @@ function renderShell() {
   $("#logout").addEventListener("click", logout, { signal });
   $("#resetPin")?.addEventListener("click", resetPinDialog, { signal });
 
-  document.addEventListener("paste", onPaste, { signal });
+  if (!state.guest) document.addEventListener("paste", onPaste, { signal });
   document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && refresh(), { signal });
   const timer = setInterval(() => document.visibilityState === "visible" && !openModal && refresh(), 60000);
   signal.addEventListener("abort", () => clearInterval(timer));
 
-  buildChat();
+  if (!state.guest) buildChat(); // Ask is for the family's own lists
 }
 
 function renderTabs() {
   const counts = {};
   for (const i of state.items) if (!i.removed) counts[i.owner] = (counts[i.owner] || 0) + 1;
-  const order = [state.me, ...PEOPLE.map((p) => p.name).filter((n) => n !== state.me)];
+  const others = PEOPLE.map((p) => p.name).filter((n) => n !== state.me);
+  const order = state.guest ? others : [state.me, ...others];
   $("#tabs").innerHTML = order
     .map((name) => {
       const p = person(name);

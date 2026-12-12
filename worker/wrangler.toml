@@ -10,6 +10,8 @@ CLAUDE_MODEL = "claude-opus-5-5"
 CLAUDE_EFFORT = "medium"
 # Chat messages each person can send per day (keeps the API bill small).
 DAILY_CHAT_LIMIT = "40"
+# Guests (a name, no PIN) can see the lists and mark gifts. Raise this number and deploy to sign every guest out.
+GUEST_VERSION = "1"
 
 [[d1_databases]]
 binding = "DB"
